@@ -1,5 +1,9 @@
 import java.util.ArrayList;
 import java.util.logging.Logger;
+import jakarta.persistence.EntityManagerFactory;
+import persistence.GameRepository;
+import persistence.GameResult;
+import persistence.JpaUtil;
 
 public class Main {
     static GameState state = new GameState();
@@ -10,7 +14,10 @@ public class Main {
         int games = 1;
         boolean human = false;
         boolean quiet = false;
+        boolean noPersist = false;
         long seed = System.currentTimeMillis();
+        String reportMode = null;
+        int reportLimit = 10;
 
         for (int i = 0; i < args.length; i++) {
             if (args[i].equals("--bots") && i + 1 < args.length) {
@@ -23,6 +30,12 @@ public class Main {
                 quiet = true;
             } else if (args[i].equals("--seed") && i + 1 < args.length) {
                 seed = Long.parseLong(args[++i]);
+            } else if (args[i].equals("--no-persist")) {
+                noPersist = true;
+            } else if (args[i].equals("--report") && i + 1 < args.length) {
+                reportMode = args[++i];
+            } else if (args[i].equals("--limit") && i + 1 < args.length) {
+                reportLimit = Integer.parseInt(args[++i]);
             } else if (args[i].equals("--self-test")) {
                 selfTest();
                 return;
@@ -30,6 +43,11 @@ public class Main {
                 Display.usage();
                 return;
             }
+        }
+
+        if (reportMode != null) {
+            runReport(reportMode, reportLimit);
+            return;
         }
 
         Display.quiet = quiet;
@@ -42,16 +60,64 @@ public class Main {
         }
 
         log.info("Game start: players=" + state.players.size() + " games=" + games + " seed=" + seed);
+        java.time.Instant sessionStart = java.time.Instant.now();
 
         for (int g = 1; g <= games; g++) {
             Display.gameHeader(g);
             playGame();
         }
 
+        java.time.Instant sessionEnd = java.time.Instant.now();
         ArrayList<String> names = new ArrayList<String>();
         for (Player p : state.players) names.add(p.name);
         Display.finalScores(names, state.scores);
         log.info("Session end: final scores=" + java.util.Arrays.toString(state.scores));
+
+        if (!noPersist) {
+            persistSession(sessionStart, sessionEnd, games);
+        }
+    }
+
+    static void persistSession(java.time.Instant sessionStart, java.time.Instant sessionEnd, int roundsPlayed) {
+        String winnerName = null;
+        int bestScore = Integer.MIN_VALUE;
+        for (int i = 0; i < state.players.size(); i++) {
+            if (state.scores[i] > bestScore) {
+                bestScore = state.scores[i];
+                winnerName = state.players.get(i).name;
+            }
+        }
+
+        GameResult result = new GameResult(sessionStart, sessionEnd, roundsPlayed, winnerName);
+        for (int i = 0; i < state.players.size(); i++) {
+            result.addScore(state.players.get(i).name, state.scores[i]);
+        }
+
+        EntityManagerFactory emf = JpaUtil.createFactory("uno");
+        try {
+            Long gameId = new GameRepository(emf).saveGameResult(result);
+            log.info("Persisted game session: id=" + gameId + " winner=" + winnerName);
+        } finally {
+            emf.close();
+        }
+    }
+
+    static void runReport(String mode, int limit) {
+        EntityManagerFactory emf = JpaUtil.createFactory("uno");
+        try {
+            GameRepository repo = new GameRepository(emf);
+            if (mode.equals("recent")) {
+                Display.reportRecentGames(repo.listRecentGames(limit));
+            } else if (mode.equals("wins")) {
+                Display.reportWinCounts(repo.playerWinCounts());
+            } else if (mode.equals("scores")) {
+                Display.reportHighestScores(repo.highestScores(limit));
+            } else {
+                Display.unknownReport(mode);
+            }
+        } finally {
+            emf.close();
+        }
     }
 
     static void setupPlayers(int bots, boolean human) {

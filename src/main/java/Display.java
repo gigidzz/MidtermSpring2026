@@ -1,6 +1,11 @@
 import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.Scanner;
 import java.util.logging.Logger;
+import persistence.GameSummary;
+import persistence.PlayerScore;
+
 
 public class Display {
     static boolean quiet = false;
@@ -74,7 +79,33 @@ public class Display {
     }
 
     static void usage() {
-        System.out.println("Usage: scripts/run.sh [--bots N] [--games N] [--human] [--quiet] [--seed N]");
+        System.out.println("Usage: java -jar target/uno-cli.jar [--bots N] [--games N] [--human] [--quiet] [--seed N] [--no-persist]");
+        System.out.println("       java -jar target/uno-cli.jar --report recent|wins|scores [--limit N]");
+    }
+
+    static void reportRecentGames(List<GameSummary> games) {
+        System.out.println("Recent games:");
+        for (GameSummary g : games) {
+            System.out.println("#" + g.id + " " + g.completedAt + " rounds=" + g.roundsPlayed + " winner=" + g.winnerName);
+        }
+    }
+
+    static void reportWinCounts(Map<String, Long> winCounts) {
+        System.out.println("Player win counts:");
+        for (Map.Entry<String, Long> entry : winCounts.entrySet()) {
+            System.out.println(entry.getKey() + ": " + entry.getValue());
+        }
+    }
+
+    static void reportHighestScores(List<PlayerScore> scores) {
+        System.out.println("Highest scores:");
+        for (PlayerScore s : scores) {
+            System.out.println(s.playerName + ": " + s.score + " (game #" + s.gameId + ")");
+        }
+    }
+
+    static void unknownReport(String mode) {
+        System.out.println("Unknown report: " + mode + ". Use recent, wins, or scores.");
     }
 
     static void selfTestResult(int passed) {

@@ -59,6 +59,18 @@ draw draw a card
 
 Game events (start, turns, cards played/drawn, invalid input, round/game end) are appended to `uno.log` in the working directory.
 
+## Game History And Statistics
+
+Each completed CLI session (the configured number of `--games` rounds) is persisted to a local H2 database via Hibernate/JPA. Pass `--no-persist` to skip saving a given run.
+
+```bash
+java -jar target/uno-cli.jar --report recent          # most recent games
+java -jar target/uno-cli.jar --report wins             # win count per player
+java -jar target/uno-cli.jar --report scores --limit 5 # highest scores recorded
+```
+
+See [`docs/database.md`](docs/database.md) for schema details, persistence test instructions, and full report documentation.
+
 ## Docker Build
 
 ```bash
@@ -77,12 +89,20 @@ For an interactive human game, run with `-it`:
 docker run --rm -it uno-cli --human --bots 2 --games 1
 ```
 
+`--rm` discards the container (and its local `data/` and `uno.log` files) after each run. To keep game history across runs, mount a volume:
+
+```bash
+docker run --rm -v uno-data:/app/data uno-cli --bots 3 --games 5 --quiet
+docker run --rm -v uno-data:/app/data uno-cli --report recent
+```
+
 ## Rules
 
 See `docs/rules.html` for the implemented game rules.
 
 ## Reference Materials
 
+* `docs/database.md`: persistence/ORM, schema, and game history report documentation
 * `docs/midterm-exam.md`: midterm brief
 * `docs/rubric.md`: grading rubric
 * `docs/refactoring-guide.md`: suggested refactoring path
