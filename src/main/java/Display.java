@@ -1,9 +1,11 @@
 import java.util.ArrayList;
 import java.util.Scanner;
+import java.util.logging.Logger;
 
 public class Display {
     static boolean quiet = false;
     private static final Scanner scanner = new Scanner(System.in);
+    private static final Logger log = GameLog.get();
 
     static void gameHeader(int gameNumber) {
         if (!quiet) System.out.println("\n=== Game " + gameNumber + " ===");
@@ -89,10 +91,12 @@ public class Display {
     }
 
     static void cardNotLegal() {
+        log.warning("Invalid input: not a legal card");
         System.out.println("That card is not legal.");
     }
 
     static void cardNotFound() {
+        log.warning("Invalid input: card not found in hand");
         System.out.println("Card not found.");
     }
 
@@ -101,6 +105,7 @@ public class Display {
     }
 
     static void badColor() {
+        log.warning("Invalid input: bad color selection");
         System.out.println("Bad color.");
     }
 

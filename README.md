@@ -1,25 +1,48 @@
-# Midterm UNO CLI
+# UNO CLI
 
-This is a standalone CLI UNO-like game.
+A standalone CLI UNO-like game, built and run as a standard Maven project.
 
-The code is written as plausible feature-grown Java: almost everything lives in one procedural `Main` class. It works, but it has mixed responsibilities, duplicated rule logic, primitive-heavy card handling, global state, and condition-heavy gameplay code. The goal is to refactor it safely, not rewrite it.
+The code lives in `src/main/java`, with characterization tests in `src/test/java`. Logging is implemented with `java.util.logging` (configured in `src/main/resources/logging.properties`): game events are written to `uno.log`, while the console only shows warnings/errors so player-facing CLI output stays unaffected.
 
-## Compile
+## Requirements
+
+* JDK 17+
+* Maven 3.8+ (or use the system-installed `mvn`)
+* Docker (optional, for containerized runs)
+
+## Local Build
 
 ```bash
-scripts/compile.sh
+mvn compile
 ```
 
-## Run Bot Games
+## Local Test
 
 ```bash
-scripts/run.sh --bots 3 --games 5 --quiet
+mvn test
 ```
 
-## Run Interactive Game
+Runs all tests in `src/test/java` through Maven/Surefire — no manual classpath setup needed.
+
+## Package
 
 ```bash
-scripts/run.sh --human --bots 2 --games 1
+mvn package
+```
+
+Produces `target/uno-cli.jar`, a runnable jar with the main class set in its manifest.
+
+## Local Run
+
+```bash
+mvn package
+java -jar target/uno-cli.jar --bots 3 --games 5 --quiet
+```
+
+Interactive game with a human player:
+
+```bash
+java -jar target/uno-cli.jar --human --bots 2 --games 1
 ```
 
 Card input examples:
@@ -34,38 +57,34 @@ W4   wild draw four
 draw draw a card
 ```
 
-## Characterization Checks
+Game events (start, turns, cards played/drawn, invalid input, round/game end) are appended to `uno.log` in the working directory.
+
+## Docker Build
 
 ```bash
-scripts/test.sh
+docker build -t uno-cli .
 ```
 
-## Submission
+## Docker Run
 
-Submit your work through GitHub:
+```bash
+docker run --rm uno-cli --bots 3 --games 5 --quiet
+```
 
-1. Fork this repository to your GitHub account.
-2. Clone your fork locally.
-3. Complete the midterm work in your fork.
-4. Commit your changes with clear commit messages.
-5. Push your branch to GitHub.
-6. Open a pull request from your fork back to the original repository.
+For an interactive human game, run with `-it`:
 
-Your pull request must include:
-
-* refactored source code
-* characterization tests
-* `docs/refactoring-report.md`
-* `docs/extension-readiness.md`
-
-Do not submit a zip file instead of a pull request unless the instructor explicitly asks for it.
+```bash
+docker run --rm -it uno-cli --human --bots 2 --games 1
+```
 
 ## Rules
 
 See `docs/rules.html` for the implemented game rules.
 
-## Midterm Materials
+## Reference Materials
 
 * `docs/midterm-exam.md`: midterm brief
 * `docs/rubric.md`: grading rubric
 * `docs/refactoring-guide.md`: suggested refactoring path
+* `docs/refactoring-report.md`: refactoring report
+* `docs/extension-readiness.md`: extension readiness notes

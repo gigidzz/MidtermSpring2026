@@ -1,7 +1,9 @@
 import java.util.ArrayList;
+import java.util.logging.Logger;
 
 public class Main {
     static GameState state = new GameState();
+    private static final Logger log = GameLog.get();
 
     public static void main(String[] args) {
         int bots = 3;
@@ -39,6 +41,8 @@ public class Main {
             return;
         }
 
+        log.info("Game start: players=" + state.players.size() + " games=" + games + " seed=" + seed);
+
         for (int g = 1; g <= games; g++) {
             Display.gameHeader(g);
             playGame();
@@ -47,6 +51,7 @@ public class Main {
         ArrayList<String> names = new ArrayList<String>();
         for (Player p : state.players) names.add(p.name);
         Display.finalScores(names, state.scores);
+        log.info("Session end: final scores=" + java.util.Arrays.toString(state.scores));
     }
 
     static void setupPlayers(int bots, boolean human) {
@@ -89,6 +94,7 @@ public class Main {
             String name = player.name;
             ArrayList<String> hand = player.hand;
 
+            log.info("Turn: player=" + name + " upCard=" + state.upCard);
             Display.upCardStatus(state.upCard, state.calledColor);
             Display.playerHand(name, hand);
 
@@ -102,6 +108,7 @@ public class Main {
             if (chosen == -1) {
                 String drawn = state.draw();
                 hand.add(drawn);
+                log.info("Card drawn: player=" + name + " card=" + drawn);
                 Display.playerDraws(name, drawn);
                 if (Card.isLegal(drawn, state.upCard, state.calledColor)) {
                     if (!player.human) {
@@ -116,6 +123,7 @@ public class Main {
 
             if (chosen >= 0) {
                 if (chosen >= hand.size()) {
+                    log.warning("Invalid input: player=" + name + " reason=index out of range");
                     Display.invalidIndexPenalty(name);
                     hand.add(state.draw());
                     state.next();
@@ -125,6 +133,7 @@ public class Main {
                 String card = hand.get(chosen);
 
                 if (!Card.isLegal(card, state.upCard, state.calledColor)) {
+                    log.warning("Invalid input: player=" + name + " reason=illegal card " + card);
                     Display.illegalCardPenalty(name, card);
                     hand.add(state.draw());
                     state.next();
@@ -135,6 +144,7 @@ public class Main {
                 state.discard.add(state.upCard);
                 state.upCard = card;
                 state.calledColor = "";
+                log.info("Card played: player=" + name + " card=" + card);
                 Display.playerPlays(name, card);
 
                 if (Card.isWild(card)) {
@@ -153,6 +163,7 @@ public class Main {
                 if (hand.size() == 0) {
                     int points = state.calculateScore();
                     state.scores[state.currentPlayer] += points;
+                    log.info("Round end: winner=" + name + " points=" + points);
                     Display.playerWins(name, points);
                     return;
                 }
@@ -162,6 +173,7 @@ public class Main {
                 state.next();
             }
         }
+        log.warning("Round end: stopped at safety limit");
         Display.gameStopped();
     }
 
