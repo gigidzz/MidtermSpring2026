@@ -12,8 +12,8 @@ public class Display {
     private static final Scanner scanner = new Scanner(System.in);
     private static final Logger log = GameLog.get();
 
-    static void gameHeader(int gameNumber) {
-        if (!quiet) System.out.println("\n=== Game " + gameNumber + " ===");
+    static void roundHeader(int roundNumber) {
+        if (!quiet) System.out.println("\n=== Round " + roundNumber + " ===");
     }
 
     static void upCardStatus(String upCard, String calledColor) {
@@ -39,12 +39,16 @@ public class Display {
         if (!quiet) System.out.println(name + " calls " + color);
     }
 
-    static void playerSaysUno(String name) {
-        if (!quiet) System.out.println(name + " says UNO!");
+    static void playerCallsUno(String name) {
+        if (!quiet) System.out.println(name + " calls UNO!");
+    }
+
+    static void unoPenalty(String name) {
+        if (!quiet) System.out.println(name + " forgot to call UNO and draws two penalty cards.");
     }
 
     static void playerWins(String name, int points) {
-        if (!quiet) System.out.println(name + " wins and scores " + points);
+        if (!quiet) System.out.println(name + " wins the round and scores " + points);
     }
 
     static void playerDrawsTwo(String name) {
@@ -55,16 +59,24 @@ public class Display {
         if (!quiet) System.out.println(name + " draws four.");
     }
 
-    static void invalidIndexPenalty(String name) {
-        if (!quiet) System.out.println(name + " selected an invalid index and draws a penalty card.");
-    }
-
     static void illegalCardPenalty(String name, String card) {
         if (!quiet) System.out.println(name + " tried illegal card " + card + " and draws a penalty card.");
     }
 
     static void gameStopped() {
         if (!quiet) System.out.println("Game stopped at safety limit.");
+    }
+
+    static void roundStandings(ArrayList<String> names, int[] scores, int target, boolean fixedRounds) {
+        if (quiet) return;
+        StringBuilder sb = new StringBuilder("Scores");
+        if (!fixedRounds) sb.append(" (target ").append(target).append(")");
+        sb.append(": ");
+        for (int i = 0; i < names.size(); i++) {
+            if (i > 0) sb.append(", ");
+            sb.append(names.get(i)).append("=").append(scores[i]);
+        }
+        System.out.println(sb.toString());
     }
 
     static void finalScores(ArrayList<String> names, int[] scores) {
@@ -74,13 +86,25 @@ public class Display {
         }
     }
 
+    static void matchWinner(String name, int score) {
+        System.out.println(name + " wins the match with " + score + " points!");
+    }
+
     static void invalidPlayerCount() {
         System.out.println("UNO needs 2 to 4 players.");
     }
 
     static void usage() {
-        System.out.println("Usage: java -jar target/uno-cli.jar [--bots N] [--games N] [--human] [--quiet] [--seed N] [--no-persist]");
+        System.out.println("Usage: java -jar target/uno-cli.jar [--bots N] [--human] [--target N] [--games N] [--quiet] [--seed N] [--no-persist]");
         System.out.println("       java -jar target/uno-cli.jar --report recent|wins|scores [--limit N]");
+        System.out.println();
+        System.out.println("  --bots N      number of bot players (default 3)");
+        System.out.println("  --human       add a human player ('You')");
+        System.out.println("  --target N    play rounds until a player reaches N points (default 500)");
+        System.out.println("  --games N     instead of a target, play exactly N rounds");
+        System.out.println("  --quiet       suppress turn-by-turn output (final scores only)");
+        System.out.println("  --seed N      deterministic shuffle/seed");
+        System.out.println("  --no-persist  do not save the session to the game-history database");
     }
 
     static void reportRecentGames(List<GameSummary> games) {
@@ -175,6 +199,14 @@ public class Display {
 
     static boolean askPlayDrawnCard(String card) {
         promptPlayDrawnCard(card);
+        String answer = scanner.nextLine();
+        return answer.equalsIgnoreCase("y") || answer.equalsIgnoreCase("yes");
+    }
+
+    /** Ask a human down to their last card whether they call UNO. Declining
+     *  leaves them open to the missed-UNO penalty. */
+    static boolean askCallUno() {
+        System.out.print("You have one card left. Call UNO? y/n: ");
         String answer = scanner.nextLine();
         return answer.equalsIgnoreCase("y") || answer.equalsIgnoreCase("yes");
     }

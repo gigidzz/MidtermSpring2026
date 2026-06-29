@@ -5,13 +5,26 @@ import persistence.GameRepository;
 import persistence.GameResult;
 import persistence.JpaUtil;
 
+/**
+ * Command-line driver for the UNO game.
+ *
+ * <p>Main owns argument parsing and the human-facing turn loop, delegating every
+ * rule decision to {@link GameEngine} and every prompt/print to {@link Display}.
+ * Keeping the rules in the engine means the game logic is exercised by tests
+ * without any console interaction.
+ */
 public class Main {
     static GameState state = new GameState();
+    static GameEngine engine = new GameEngine(state);
     private static final Logger log = GameLog.get();
+
+    /** Default score a player must reach to win a match (classic UNO target). */
+    static final int DEFAULT_TARGET = 500;
 
     public static void main(String[] args) {
         int bots = 3;
-        int games = 1;
+        int games = 0;            // 0 = not set; play to target instead of fixed rounds
+        int target = DEFAULT_TARGET;
         boolean human = false;
         boolean quiet = false;
         boolean noPersist = false;
@@ -24,6 +37,8 @@ public class Main {
                 bots = Integer.parseInt(args[++i]);
             } else if (args[i].equals("--games") && i + 1 < args.length) {
                 games = Integer.parseInt(args[++i]);
+            } else if (args[i].equals("--target") && i + 1 < args.length) {
+                target = Integer.parseInt(args[++i]);
             } else if (args[i].equals("--human")) {
                 human = true;
             } else if (args[i].equals("--quiet")) {
@@ -52,6 +67,7 @@ public class Main {
 
         Display.quiet = quiet;
         state.random = new java.util.Random(seed);
+        engine = new GameEngine(state);
         setupPlayers(bots, human);
 
         if (state.players.size() < 2 || state.players.size() > 4) {
@@ -59,34 +75,155 @@ public class Main {
             return;
         }
 
-        log.info("Game start: players=" + state.players.size() + " games=" + games + " seed=" + seed);
+        boolean fixedRounds = games > 0;
+        log.info("Game start: players=" + state.players.size()
+                + (fixedRounds ? " rounds=" + games : " target=" + target) + " seed=" + seed);
         java.time.Instant sessionStart = java.time.Instant.now();
 
-        for (int g = 1; g <= games; g++) {
-            Display.gameHeader(g);
-            playGame();
-        }
+        int roundsPlayed = playMatch(target, fixedRounds, games);
 
         java.time.Instant sessionEnd = java.time.Instant.now();
         ArrayList<String> names = new ArrayList<String>();
         for (Player p : state.players) names.add(p.name);
         Display.finalScores(names, state.scores);
-        log.info("Session end: final scores=" + java.util.Arrays.toString(state.scores));
+        int winner = engine.matchWinner();
+        Display.matchWinner(state.players.get(winner).name, state.scores[winner]);
+        log.info("Session end: final scores=" + java.util.Arrays.toString(state.scores)
+                + " winner=" + state.players.get(winner).name);
 
         if (!noPersist) {
-            persistSession(sessionStart, sessionEnd, games);
+            persistSession(sessionStart, sessionEnd, roundsPlayed);
         }
     }
 
-    static void persistSession(java.time.Instant sessionStart, java.time.Instant sessionEnd, int roundsPlayed) {
-        String winnerName = null;
-        int bestScore = Integer.MIN_VALUE;
-        for (int i = 0; i < state.players.size(); i++) {
-            if (state.scores[i] > bestScore) {
-                bestScore = state.scores[i];
-                winnerName = state.players.get(i).name;
+    /**
+     * Play rounds until the match ends, accumulating scores. In target mode the
+     * match runs until a player reaches {@code target}; in fixed-rounds mode it
+     * runs exactly {@code games} rounds. Returns the number of rounds played.
+     */
+    static int playMatch(int target, boolean fixedRounds, int games) {
+        int round = 0;
+        while (true) {
+            round++;
+            Display.roundHeader(round);
+            playRound();
+
+            ArrayList<String> names = new ArrayList<String>();
+            for (Player p : state.players) names.add(p.name);
+            Display.roundStandings(names, state.scores, target, fixedRounds);
+
+            if (fixedRounds) {
+                if (round >= games) break;
+            } else if (engine.isMatchOver(target)) {
+                break;
             }
         }
+        return round;
+    }
+
+    /** Set up and play a single round to completion. */
+    static void playRound() {
+        engine.startRound();
+        state.currentPlayer = state.random.nextInt(state.players.size());
+        runTurnLoop();
+    }
+
+    static void runTurnLoop() {
+        int guard = 0;
+        while (guard < 3000) {
+            guard++;
+            int actor = state.currentPlayer;
+            Player player = state.players.get(actor);
+
+            log.info("Turn: player=" + player.name + " upCard=" + state.upCard);
+            Display.upCardStatus(state.upCard, state.calledColor);
+            Display.playerHand(player.name, player.hand);
+
+            int chosen = chooseCardForTurn(player);
+
+            if (chosen == -1) {
+                // No legal card in hand: draw one (the draw/pass action).
+                String drawn = engine.drawCard(actor);
+                log.info("Card drawn: player=" + player.name + " card=" + drawn);
+                Display.playerDraws(player.name, drawn);
+                if (engine.isLegal(drawn) && (!player.human || Display.askPlayDrawnCard(drawn))) {
+                    chosen = player.hand.size() - 1;
+                }
+            }
+
+            if (chosen == -1) {
+                // Nothing playable, or chose not to play the drawn card: pass.
+                state.next();
+                continue;
+            }
+
+            String card = player.hand.get(chosen);
+            String chosenColor = "";
+            if (Card.isWild(card)) {
+                chosenColor = player.human ? Display.askColor() : BotStrategy.chooseColor(player.hand);
+            }
+
+            if (!engine.playCard(actor, chosen, chosenColor)) {
+                // Defensive: an illegal selection slipped through (e.g. bad index).
+                log.warning("Invalid input: player=" + player.name + " reason=illegal card " + card);
+                Display.illegalCardPenalty(player.name, card);
+                engine.drawCard(actor);
+                state.next();
+                continue;
+            }
+
+            log.info("Card played: player=" + player.name + " card=" + card);
+            Display.playerPlays(player.name, card);
+            if (Card.isWild(card)) {
+                Display.playerCallsColor(player.name, chosenColor);
+            }
+
+            // UNO call: a player reaching one card must declare "UNO".
+            if (engine.hasUno(actor)) {
+                boolean called = !player.human || Display.askCallUno();
+                if (called) {
+                    engine.callUno(actor);
+                    Display.playerCallsUno(player.name);
+                }
+            }
+
+            if (engine.isRoundOver()) {
+                int points = engine.scoreRound(actor);
+                log.info("Round end: winner=" + player.name + " points=" + points);
+                Display.playerWins(player.name, points);
+                return;
+            }
+
+            int victim = engine.applyEffect(card);
+            if (victim != -1) {
+                if (Card.rank(card).equals("DRAW_TWO")) {
+                    Display.playerDrawsTwo(state.players.get(victim).name);
+                } else if (Card.rank(card).equals("WILD_DRAW_FOUR")) {
+                    Display.playerDrawsFour(state.players.get(victim).name);
+                }
+            }
+
+            // Missed-UNO penalty: checked at the end of the offending turn.
+            if (engine.penalizeMissedUno(actor)) {
+                log.info("Missed UNO penalty: player=" + player.name);
+                Display.unoPenalty(player.name);
+            }
+        }
+        log.warning("Round end: stopped at safety limit");
+        Display.gameStopped();
+    }
+
+    /** Ask the current actor (human or bot) which card index to play, or -1 to draw. */
+    static int chooseCardForTurn(Player player) {
+        if (player.human) {
+            return Display.askHuman(player.hand, state.upCard, state.calledColor);
+        }
+        return BotStrategy.chooseCard(player.hand, state.upCard, state.calledColor);
+    }
+
+    static void persistSession(java.time.Instant sessionStart, java.time.Instant sessionEnd, int roundsPlayed) {
+        int winnerIndex = engine.matchWinner();
+        String winnerName = state.players.get(winnerIndex).name;
 
         GameResult result = new GameResult(sessionStart, sessionEnd, roundsPlayed, winnerName);
         for (int i = 0; i < state.players.size(); i++) {
@@ -127,149 +264,6 @@ public class Main {
         }
         for (int i = 1; i <= bots; i++) {
             state.players.add(new Player("Bot" + i, false));
-        }
-    }
-
-    static void playGame() {
-        setupGame();
-        runTurnLoop();
-    }
-
-    static void setupGame() {
-        state.buildDeck();
-        state.discard.clear();
-        for (Player p : state.players) p.hand.clear();
-        for (Player p : state.players) {
-            for (int j = 0; j < 7; j++) p.hand.add(state.draw());
-        }
-        state.upCard = state.draw();
-        while (Card.isWild(state.upCard)) {
-            state.discard.add(state.upCard);
-            state.upCard = state.draw();
-        }
-        state.calledColor = "";
-        state.direction = 1;
-        state.currentPlayer = state.random.nextInt(state.players.size());
-    }
-
-    static void runTurnLoop() {
-        int guard = 0;
-        while (guard < 3000) {
-            guard++;
-            Player player = state.players.get(state.currentPlayer);
-            String name = player.name;
-            ArrayList<String> hand = player.hand;
-
-            log.info("Turn: player=" + name + " upCard=" + state.upCard);
-            Display.upCardStatus(state.upCard, state.calledColor);
-            Display.playerHand(name, hand);
-
-            int chosen = -1;
-            if (player.human) {
-                chosen = Display.askHuman(hand, state.upCard, state.calledColor);
-            } else {
-                chosen = BotStrategy.chooseCard(hand, state.upCard, state.calledColor);
-            }
-
-            if (chosen == -1) {
-                String drawn = state.draw();
-                hand.add(drawn);
-                log.info("Card drawn: player=" + name + " card=" + drawn);
-                Display.playerDraws(name, drawn);
-                if (Card.isLegal(drawn, state.upCard, state.calledColor)) {
-                    if (!player.human) {
-                        chosen = hand.size() - 1;
-                    } else {
-                        if (Display.askPlayDrawnCard(drawn)) {
-                            chosen = hand.size() - 1;
-                        }
-                    }
-                }
-            }
-
-            if (chosen >= 0) {
-                if (chosen >= hand.size()) {
-                    log.warning("Invalid input: player=" + name + " reason=index out of range");
-                    Display.invalidIndexPenalty(name);
-                    hand.add(state.draw());
-                    state.next();
-                    continue;
-                }
-
-                String card = hand.get(chosen);
-
-                if (!Card.isLegal(card, state.upCard, state.calledColor)) {
-                    log.warning("Invalid input: player=" + name + " reason=illegal card " + card);
-                    Display.illegalCardPenalty(name, card);
-                    hand.add(state.draw());
-                    state.next();
-                    continue;
-                }
-
-                hand.remove(chosen);
-                state.discard.add(state.upCard);
-                state.upCard = card;
-                state.calledColor = "";
-                log.info("Card played: player=" + name + " card=" + card);
-                Display.playerPlays(name, card);
-
-                if (Card.isWild(card)) {
-                    if (player.human) {
-                        state.calledColor = Display.askColor();
-                    } else {
-                        state.calledColor = BotStrategy.chooseColor(hand);
-                    }
-                    Display.playerCallsColor(name, state.calledColor);
-                }
-
-                if (hand.size() == 1) {
-                    Display.playerSaysUno(name);
-                }
-
-                if (hand.size() == 0) {
-                    int points = state.calculateScore();
-                    state.scores[state.currentPlayer] += points;
-                    log.info("Round end: winner=" + name + " points=" + points);
-                    Display.playerWins(name, points);
-                    return;
-                }
-
-                applyEffect(card);
-            } else {
-                state.next();
-            }
-        }
-        log.warning("Round end: stopped at safety limit");
-        Display.gameStopped();
-    }
-
-    static void applyEffect(String card) {
-        if (Card.rank(card).equals("SKIP")) {
-            state.next();
-            state.next();
-        } else if (Card.rank(card).equals("REVERSE")) {
-            state.direction = state.direction * -1;
-            if (state.players.size() == 2) {
-                state.next();
-                state.next();
-            } else {
-                state.next();
-            }
-        } else if (Card.rank(card).equals("DRAW_TWO")) {
-            state.next();
-            state.players.get(state.currentPlayer).hand.add(state.draw());
-            state.players.get(state.currentPlayer).hand.add(state.draw());
-            Display.playerDrawsTwo(state.players.get(state.currentPlayer).name);
-            state.next();
-        } else if (Card.rank(card).equals("WILD_DRAW_FOUR")) {
-            state.next();
-            for (int i = 0; i < 4; i++) {
-                state.players.get(state.currentPlayer).hand.add(state.draw());
-            }
-            Display.playerDrawsFour(state.players.get(state.currentPlayer).name);
-            state.next();
-        } else {
-            state.next();
         }
     }
 

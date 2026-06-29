@@ -273,6 +273,24 @@ public class MainTest {
     }
 
     @Test
+    void botPlaysLegalReverse() {
+        // Regression: bots used to ignore Reverse cards entirely, which could
+        // leave a bot holding only Reverse cards and stall the round forever.
+        ArrayList<String> hand = new ArrayList<>();
+        hand.add("RR");   // red reverse — legal on a red up card
+        assertEquals(0, BotStrategy.chooseCard(hand, "R8", ""));
+    }
+
+    @Test
+    void botPlaysReverseRatherThanDraw() {
+        ArrayList<String> hand = new ArrayList<>();
+        hand.add("B2");   // illegal on R8
+        hand.add("GR");   // illegal on R8
+        hand.add("RR");   // red reverse — the only legal card
+        assertEquals(2, BotStrategy.chooseCard(hand, "R8", ""));
+    }
+
+    @Test
     void botPrefersNumberOverWild() {
         ArrayList<String> hand = new ArrayList<>();
         hand.add("W");    // wild — always legal

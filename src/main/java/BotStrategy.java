@@ -13,6 +13,10 @@ public class BotStrategy {
         }
         for (int i = 0; i < hand.size(); i++) {
             String card = hand.get(i);
+            if (Card.rank(card).equals("REVERSE") && Card.isLegal(card, upCard, calledColor)) return i;
+        }
+        for (int i = 0; i < hand.size(); i++) {
+            String card = hand.get(i);
             if (Card.rank(card).equals("NUMBER") && Card.isLegal(card, upCard, calledColor)) return i;
         }
         for (int i = 0; i < hand.size(); i++) {

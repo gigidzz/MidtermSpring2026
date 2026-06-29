@@ -56,15 +56,9 @@ public class GameState {
         if (currentPlayer < 0) currentPlayer = players.size() - 1;
     }
 
-    int calculateScore() {
-        int points = 0;
-        for (int i = 0; i < players.size(); i++) {
-            if (i != currentPlayer) {
-                for (String card : players.get(i).hand) {
-                    points += Card.points(card);
-                }
-            }
-        }
-        return points;
+    /** The colour legal plays must currently match: the called colour after a
+     *  wild, otherwise the colour of the up card. */
+    String activeColor() {
+        return calledColor.equals("") ? Card.color(upCard) : calledColor;
     }
 }
